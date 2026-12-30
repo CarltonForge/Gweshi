@@ -60,6 +60,71 @@ Gweshi includes a verification system that runs project checks using configured 
 - GGUF model file
 - `libcurl` for HTTP communication
 
+## Self-Learning & Fine-Tuning
+
+Gweshi automatically logs every verified `/edit` and approved `/create` interaction to `~/.gweshi/dataset.jsonl` in chat JSONL format. This dataset can be used to fine-tune custom models.
+
+Apple Silicon users can fine-tune a custom Gweshi model using `mlx-lm` and swap it in with `/model`. The fine-tuned model will be used for future interactions, improving accuracy and relevance for your specific coding patterns.
+
+## Self-Learning & Custom Model Distillation
+
+Gweshi continuously builds a personal fine-tuning dataset as you work without slowing down runtime inference:
+
+- **Automatic Trajectory Logging:** Every approved `/create` and compiler-verified `/edit` (`cmake --build`, `cargo check`, `tsc`, `make`) is appended in standard chat JSONL format to `~/.gweshi/dataset.jsonl`.
+- **Additive Adaptation (LoRA):** Fine-tuning attaches Low-Rank Adaptation (LoRA) layers on top of an open-weight coding base model (such as Qwen2.5-Coder, Apache-2.0). This preserves the base model's general programming knowledge while specializing it in Gweshi's exact `SEARCH/REPLACE` patch format, C++23/GPU patterns, and coding style.
+- **Avoiding Overfitting:** Collect **50–200+ verified examples** in `~/.gweshi/dataset.jsonl` before training. Training for hundreds of iterations on only a handful of examples will overfit the model to those specific files and degrade general reasoning.
+
+### Training Your Own `gweshi.gguf` (Apple Silicon)
+
+Install `mlx-lm` in an isolated tool environment:
+
+```bash
+brew install uv
+uv tool install mlx-lm
+```
+
+Once `~/.gweshi/dataset.jsonl` has enough verified examples, split the dataset, train LoRA adapters on your Mac's GPU, and quantize to GGUF:
+
+```bash
+# 1. Split dataset.jsonl into train.jsonl and valid.jsonl
+mkdir -p ~/.gweshi/data && python3 -c '
+import pathlib
+src = pathlib.Path.home() / ".gweshi/dataset.jsonl"
+lines = src.read_text().splitlines()
+split = max(1, int(len(lines) * 0.9))
+(pathlib.Path.home() / ".gweshi/data/train.jsonl").write_text("\n".join(lines[:split]) + "\n")
+(pathlib.Path.home() / ".gweshi/data/valid.jsonl").write_text("\n".join(lines[split:] or lines[:1]) + "\n")
+'
+
+# 2. Train LoRA adapters
+mlx_lm.lora \
+  --model mlx-community/Qwen2.5-Coder-7B-Instruct-bf16 \
+  --train \
+  --data ~/.gweshi/data \
+  --iters 300 \
+  --batch-size 2 \
+  --lora-layers 16 \
+  --adapter-path ~/.gweshi/adapters
+
+# 3. Fuse adapters & quantize to GGUF
+mlx_lm.fuse \
+  --model mlx-community/Qwen2.5-Coder-7B-Instruct-bf16 \
+  --adapter-path ~/.gweshi/adapters \
+  --save-path ~/.gweshi/gweshi-7b-fused
+
+python3 ~/llama.cpp/convert_hf_to_gguf.py ~/.gweshi/gweshi-7b-fused --outfile ~/.gweshi/gweshi-7b-f16.gguf --outtype f16
+llama-quantize ~/.gweshi/gweshi-7b-f16.gguf ~/.gweshi/gweshi-7b-q4_k_m.gguf Q4_K_M
+```
+
+Activate your newly trained model inside Gweshi:
+
+```text
+/model /Users/<you>/.gweshi/gweshi-7b-q4_k_m.gguf
+```
+
+
+
+
 ## License
 
 Gweshi is dual-licensed:

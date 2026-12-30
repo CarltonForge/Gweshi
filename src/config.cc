@@ -1,4 +1,3 @@
-
 #include "config.hpp"
 
 #include <nlohmann/json.hpp>
@@ -68,13 +67,11 @@ std::expected<GweshiConfig, std::string> GweshiConfig::load() {
             return std::unexpected(std::format("Invalid JSON in {}: {}", path.string(), e.what()));
         }
     } else {
-        // Auto-create default ~/.gweshi/config.json on first run
         if (auto res = cfg.save(); !res) {
             return std::unexpected(res.error());
         }
     }
 
-    // Environment variable overrides (highest priority)
     if (const char* env_model = std::getenv("GWESHI_MODEL"); env_model && *env_model) {
         cfg.model_path = env_model;
     }
@@ -90,4 +87,29 @@ std::expected<GweshiConfig, std::string> GweshiConfig::load() {
     }
 
     return cfg;
+}
+
+void log_training_example(
+    std::string_view task_type,
+    std::string_view system_prompt,
+    std::string_view user_prompt,
+    std::string_view verified_output
+) {
+    fs::path dataset_path = GweshiConfig::config_file_path().parent_path() / "dataset.jsonl";
+    std::error_code ec;
+    fs::create_directories(dataset_path.parent_path(), ec);
+
+    nlohmann::json record = {
+        {"task", task_type},
+        {"messages", {
+            {{"role", "system"}, {"content", system_prompt}},
+            {{"role", "user"}, {"content", user_prompt}},
+            {{"role", "assistant"}, {"content", verified_output}}
+        }}
+    };
+
+    std::ofstream file(dataset_path, std::ios::app);
+    if (file) {
+        file << record.dump() << '\n';
+    }
 }
