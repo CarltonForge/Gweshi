@@ -1,4 +1,3 @@
-
 #include "edit.hpp"
 
 import std;
@@ -126,4 +125,65 @@ std::expected<void, std::string> apply_edits(
     }
 
     return project.write_file(path, *current);
+}
+
+
+std::expected<std::vector<FileWrite>, std::string> parse_multi_files(std::string_view response) {
+    constexpr std::string_view start_prefix = "<<<FILE:";
+    constexpr std::string_view start_suffix = ">>>";
+    constexpr std::string_view end_marker = "<<<END_FILE>>>";
+
+    std::vector<FileWrite> files;
+    std::string_view remaining = response;
+
+    while (true) {
+        auto header_start = remaining.find(start_prefix);
+        if (header_start == std::string_view::npos) {
+            break;
+        }
+        remaining.remove_prefix(header_start + start_prefix.size());
+
+        auto header_end = remaining.find(start_suffix);
+        if (header_end == std::string_view::npos) {
+            return std::unexpected("Malformed <<<FILE: path>>> header");
+        }
+
+        std::string_view raw_path = remaining.substr(0, header_end);
+        while (!raw_path.empty() && (raw_path.front() == ' ' || raw_path.front() == '\t')) {
+            raw_path.remove_prefix(1);
+        }
+        while (!raw_path.empty() && (raw_path.back() == ' ' || raw_path.back() == '\t')) {
+            raw_path.remove_suffix(1);
+        }
+
+        if (raw_path.empty()) {
+            return std::unexpected("Empty file path in <<<FILE: >>> block");
+        }
+
+        remaining.remove_prefix(header_end + start_suffix.size());
+        if (!remaining.empty() && remaining.front() == '\r') remaining.remove_prefix(1);
+        if (!remaining.empty() && remaining.front() == '\n') remaining.remove_prefix(1);
+
+        auto body_end = remaining.find(end_marker);
+        if (body_end == std::string_view::npos) {
+            return std::unexpected(std::format("Missing <<<END_FILE>>> for {}", raw_path));
+        }
+
+        std::string_view body = remaining.substr(0, body_end);
+        if (!body.empty() && body.back() == '\n') body.remove_suffix(1);
+        if (!body.empty() && body.back() == '\r') body.remove_suffix(1);
+
+        files.push_back(FileWrite{
+            .path = std::string(raw_path),
+            .contents = std::string(body)
+        });
+
+        remaining.remove_prefix(body_end + end_marker.size());
+    }
+
+    if (files.empty()) {
+        return std::unexpected("No <<<FILE: path>>> blocks found in response");
+    }
+
+    return files;
 }

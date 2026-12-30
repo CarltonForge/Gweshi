@@ -15,9 +15,12 @@ set(CMAKE_CXX_MODULE_STD 1)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 find_package(CURL REQUIRED)
+find_package(Threads REQUIRED)
+find_package(ftxui REQUIRED)
 
 set(CORE_SOURCES
     src/main.cc
+    src/tui.cc
     src/scanner.cc
     src/commands.cc
     src/config.cc
@@ -41,4 +44,10 @@ add_executable(gweshi
 )
 
 target_include_directories(gweshi PRIVATE include src)
-target_link_libraries(gweshi PRIVATE CURL::libcurl)
+target_link_libraries(gweshi PRIVATE
+    CURL::libcurl
+    Threads::Threads
+    ftxui::screen
+    ftxui::dom
+    ftxui::component
+)

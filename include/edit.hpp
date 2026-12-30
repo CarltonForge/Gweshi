@@ -1,4 +1,3 @@
-
 #pragma once
 
 #include "project.hpp"
@@ -8,6 +7,14 @@ struct FileEdit {
     std::string search;
     std::string replace;
 };
+
+struct FileWrite {
+    std::string path;
+    std::string contents;
+};
+
+std::expected<std::vector<FileWrite>, std::string> parse_multi_files(std::string_view response);
+
 
 std::size_t count_occurrences(std::string_view haystack, std::string_view needle);
 
