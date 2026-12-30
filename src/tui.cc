@@ -447,6 +447,31 @@ config.model_path, config.llama_server, config.port, config.context_size)
 finish();
 return;
 }
+if (in == "/train") {
+if (!request_user_approval("Run LoRA training and quantize a new Gweshi GGUF model?")) {
+append_msg(MsgRole::System, "Training cancelled.");
+finish();
+return;
+}
+int exit_code = std::system("bash scripts/train.sh");
+if (exit_code == 0) {
+config.model_path = (GweshiConfig::config_file_path().parent_path() / "gweshi-7b-q4_k_m.gguf").string();
+(void)config.save();
+set_status("Restarting runtime...");
+LlamaRuntime::stop_daemon(config.port);
+auto next_rt = LlamaRuntime::start(config);
+if (!next_rt) {
+append_msg(MsgRole::Error, std::format("Failed to restart runtime: {}", next_rt.error()));
+} else {
+runtime = std::move(*next_rt);
+append_msg(MsgRole::System, std::format("Training complete. Switched to new model: {}", config.model_path));
+}
+} else {
+append_msg(MsgRole::Error, std::format("Training failed with exit code: {}", exit_code));
+}
+finish();
+return;
+}
 if (in.starts_with("/model ")) {
 std::string_view new_model = trim(in.substr(7));
 if (!std::filesystem::exists(new_model)) {

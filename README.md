@@ -103,7 +103,7 @@ mlx_lm.lora \
   --data ~/.gweshi/data \
   --iters 300 \
   --batch-size 2 \
-  --lora-layers 16 \
+  --num-layers 16 \
   --adapter-path ~/.gweshi/adapters
 
 # 3. Fuse adapters & quantize to GGUF
