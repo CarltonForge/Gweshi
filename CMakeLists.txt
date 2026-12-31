@@ -53,6 +53,7 @@ add_executable(gweshi
     ${CORE_SOURCES}
     ${PLATFORM_SOURCES}
 )
+target_compile_definitions(gweshi PRIVATE GWESHI_VERSION="${PROJECT_VERSION}")
 
 target_include_directories(gweshi PRIVATE include src)
 target_link_libraries(gweshi PRIVATE
