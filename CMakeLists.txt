@@ -16,7 +16,27 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 find_package(CURL REQUIRED)
 find_package(Threads REQUIRED)
-find_package(ftxui REQUIRED)
+
+if(APPLE)
+    find_package(ftxui REQUIRED)
+elseif(UNIX)
+    include(FetchContent)
+    FetchContent_Declare(
+        ftxui
+        GIT_REPOSITORY https://github.com/ArthurSonzogni/FTXUI.git
+        GIT_TAG v7.0.3
+    )
+    FetchContent_MakeAvailable(ftxui)
+endif()
+
+if(UNIX)
+    set(PLATFORM_SOURCES
+        src/platform/posix/runtime.cc
+        src/platform/posix/verify.cc
+    )
+else()
+    message(FATAL_ERROR "Unsupported platform. Only macOS and Linux (POSIX) are currently supported.")
+endif()
 
 set(CORE_SOURCES
     src/main.cc
@@ -28,15 +48,6 @@ set(CORE_SOURCES
     src/context.cc
     src/edit.cc
 )
-
-if(APPLE)
-    set(PLATFORM_SOURCES
-        src/platform/macos/runtime.cc
-        src/platform/macos/verify.cc
-    )
-else()
-    message(FATAL_ERROR "Currently only macOS (Apple Silicon) is supported. Linux/Windows platform layers coming soon.")
-endif()
 
 add_executable(gweshi
     ${CORE_SOURCES}
@@ -51,3 +62,5 @@ target_link_libraries(gweshi PRIVATE
     ftxui::dom
     ftxui::component
 )
+
+install(TARGETS gweshi DESTINATION bin)

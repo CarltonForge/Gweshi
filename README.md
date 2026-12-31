@@ -64,7 +64,7 @@ Gweshi includes a verification system that runs project checks using configured 
 
 Gweshi automatically logs every verified `/edit` and approved `/create` interaction to `~/.gweshi/dataset.jsonl` in chat JSONL format. This dataset can be used to fine-tune custom models.
 
-Apple Silicon users can fine-tune a custom Gweshi model using `mlx-lm` and swap it in with `/model`. The fine-tuned model will be used for future interactions, improving accuracy and relevance for your specific coding patterns.
+Apple Silicon users can fine-tune a custom Gweshi model using `mlx-lm` and swap it in with `/model`. Linux users can also fine-tune a custom Gweshi model using `mlx-lm` and swap it in with `/model`. The fine-tuned model will be used for future interactions, improving accuracy and relevance for your specific coding patterns.
 
 ## Self-Learning & Custom Model Distillation
 
@@ -133,3 +133,23 @@ Gweshi is dual-licensed:
 2. **Proprietary Use**: A commercial license is available for closed-source or proprietary use cases.
 
 For more details, see the LICENSE file.
+
+## Build & Global Installation
+
+Use the cross-platform install script to build and install `gweshi` globally on **Linux** or **macOS**:
+
+```bash
+./scripts/install.sh
+```
+
+### What It Does
+* **Linux:** Configures CMake with Ninja + Clang (`libc++`), fetches FTXUI, builds the binary, and installs it to `~/.local/bin/gweshi`.
+* **macOS:** Configures CMake with Ninja + Homebrew LLVM (or system Clang), builds the binary, and installs it to `/usr/local/bin/gweshi`.
+
+### Usage
+Once installed, run `gweshi` from any project directory:
+
+```bash
+cd /path/to/your/project
+gweshi
+```
