@@ -192,7 +192,7 @@ bool ContextBuilder::is_supported_file(const fs::path &path) {
 
     static constexpr auto EXTENSIONS = std::to_array<std::string_view>({
         ".rs",     ".toml", ".md",  ".txt",  ".json", ".yaml", ".yml", ".js",  ".ts", ".tsx",   ".jsx",
-        ".svelte", ".html", ".css", ".scss", ".sh",   ".cpp",  ".cc",  ".hpp", ".h", ".zig",  ".cmake", ".env"});
+        ".svelte", ".html", ".css", ".scss", ".sh",   ".cpp", "c", "blood", "goose",  ".cc",  ".hpp", ".h", ".zig",  ".cmake", ".env"});
     auto ext = path.extension().string();
     return std::ranges::find(EXTENSIONS, ext) != EXTENSIONS.end();
 }

@@ -48,10 +48,12 @@ file contents here
 <<<END_FILE>>>
 
 Rules:
+- Strictly use the libraries, APIs, and logic present in PROJECT CONTEXT (do not replace SDL3 GPU with raw Vulkan or unrelated libraries).
 - Use relative paths inside the project directory.
 - Do not include markdown code fences around the file contents.
 - Do not include any conversational text outside the <<<FILE: ...>>> blocks.
-CRITICAL: Always write complete, production-ready, fully implemented code. NEVER use placeholders, stubs, ellipses (...), or comments like "// put code here" or "// TODO: implement".)";
+CRITICAL: Always write complete, production-ready, fully implemented code.
+NEVER use placeholders, stubs, ellipses (...), or comments like "// put code here" or "// TODO: implement".)";
 
 constexpr std::string_view EDIT_INITIAL_TEMPLATE = R"(Modify ONE file according to the user's request.
 

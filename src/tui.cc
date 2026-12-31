@@ -666,7 +666,7 @@ int run_tui(Project &project, GweshiConfig &config, LlamaRuntime &runtime) {
                 auto ctx = ContextBuilder::build(project, req);
                 std::string context_str = ctx.value_or("");
                 set_status("Generating files...");
-                auto response = runtime.chat(prompts::system_agent(), prompts::create_files(req, context_str), 3072);
+                auto response = runtime.chat(prompts::system_agent(), prompts::create_files(req, context_str), 6144);
                 if (!response) {
                     append_msg(MsgRole::Error, response.error());
                     finish();
