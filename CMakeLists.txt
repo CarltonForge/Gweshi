@@ -7,7 +7,7 @@ if(APPLE AND CMAKE_CXX_COMPILER MATCHES "homebrew")
     set(CMAKE_EXE_LINKER_FLAGS_INIT "-L${LLVM_PREFIX}/lib/c++ -Wl,-rpath,${LLVM_PREFIX}/lib/c++ -lc++")
 endif()
 
-project(gweshi LANGUAGES CXX)
+project(gweshi VERSION 0.2.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
