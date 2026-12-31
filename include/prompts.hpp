@@ -89,6 +89,8 @@ Rules:
 NEVER use placeholders, stubs, ellipses (...), or comments like "// put code here" or "// TODO: implement".)";
 
 constexpr std::string_view EDIT_REPAIR_TEMPLATE = R"(You are repairing code in Gweshi.
+Do NOT think out loud or output any commentary before <<<<<<< SEARCH.
+Start your response immediately with <<<<<<< SEARCH.
 
 The previous edit has already been applied.
 
