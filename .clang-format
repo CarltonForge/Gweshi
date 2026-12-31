@@ -1,0 +1,7 @@
+BasedOnStyle: LLVM
+Standard: c++23
+IndentWidth: 4
+ColumnLimit: 120
+AllowShortFunctionsOnASingleLine: Empty
+BreakBeforeBraces: Attach
+NamespaceIndentation: None

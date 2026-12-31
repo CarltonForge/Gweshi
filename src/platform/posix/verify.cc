@@ -6,15 +6,12 @@
 
 import std;
 
-extern char** environ;
+extern char **environ;
 
 namespace {
 
-std::expected<VerificationResult, std::string> run_tool(
-    const Project& project,
-    std::string_view tool_label,
-    const std::vector<std::string>& args
-) {
+std::expected<VerificationResult, std::string> run_tool(const Project &project, std::string_view tool_label,
+                                                        const std::vector<std::string> &args) {
     int pipe_fds[2];
     if (pipe(pipe_fds) != 0) {
         return std::unexpected(std::format("Failed to create pipe for {}", tool_label));
@@ -30,11 +27,11 @@ std::expected<VerificationResult, std::string> run_tool(
 #else
     posix_spawn_file_actions_addchdir_np(&actions, project.root().c_str());
 #endif
-    
-    std::vector<char*> argv;
+
+    std::vector<char *> argv;
     argv.reserve(args.size() + 1);
-    for (const auto& arg : args) {
-        argv.push_back(const_cast<char*>(arg.c_str()));
+    for (const auto &arg : args) {
+        argv.push_back(const_cast<char *>(arg.c_str()));
     }
     argv.push_back(nullptr);
 
@@ -60,19 +57,15 @@ std::expected<VerificationResult, std::string> run_tool(
     waitpid(pid, &status, 0);
     bool success = WIFEXITED(status) && (WEXITSTATUS(status) == 0);
 
-    return VerificationResult{
-        .success = success,
-        .tool_name = std::string(tool_label),
-        .output = std::move(output)
-    };
+    return VerificationResult{.success = success, .tool_name = std::string(tool_label), .output = std::move(output)};
 }
 
 } // namespace
 
-std::expected<VerificationResult, std::string> verify_project(const Project& project) {
+std::expected<VerificationResult, std::string> verify_project(const Project &project) {
     namespace fs = std::filesystem;
     std::error_code ec;
-    const auto& root = project.root();
+    const auto &root = project.root();
 
     if (fs::exists(root / "CMakeLists.txt", ec)) {
         return run_tool(project, "cmake --build build", {"cmake", "--build", "build"});
@@ -87,5 +80,6 @@ std::expected<VerificationResult, std::string> verify_project(const Project& pro
         return run_tool(project, "make", {"make"});
     }
 
-    return std::unexpected("No supported build system detected (CMakeLists.txt, Cargo.toml, tsconfig.json, or Makefile)");
+    return std::unexpected(
+        "No supported build system detected (CMakeLists.txt, Cargo.toml, tsconfig.json, or Makefile)");
 }

@@ -1,13 +1,7 @@
 #pragma once
 import std;
 
-enum class command {
-  Scan_project,
-  Ask,
-  Write,
-  Unknown
-};
-
+enum class command { Scan_project, Ask, Write, Unknown };
 
 command parse_command(std::string_view input);
 

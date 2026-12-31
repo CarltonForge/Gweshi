@@ -10,14 +10,16 @@ std::string trim_block(std::string_view sv) {
     }
     constexpr std::string_view whitespace = " \t\n\r\f\v";
     const auto end = sv.find_last_not_of(whitespace);
-    if (end == std::string_view::npos) return {};
+    if (end == std::string_view::npos)
+        return {};
     return std::string(sv.substr(0, end + 1));
 }
 
 } // namespace
 
 std::size_t count_occurrences(std::string_view haystack, std::string_view needle) {
-    if (needle.empty()) return 0;
+    if (needle.empty())
+        return 0;
     std::size_t count = 0;
     std::size_t pos = 0;
     while ((pos = haystack.find(needle, pos)) != std::string_view::npos) {
@@ -73,11 +75,8 @@ std::expected<std::vector<FileEdit>, std::string> parse_edits(std::string_view r
     return edits;
 }
 
-std::expected<void, std::string> validate_edits(
-    const Project& project,
-    std::string_view path,
-    std::span<const FileEdit> edits
-) {
+std::expected<void, std::string> validate_edits(const Project &project, std::string_view path,
+                                                std::span<const FileEdit> edits) {
     auto current = project.read_file(path);
     if (!current) {
         return std::unexpected(current.error());
@@ -87,27 +86,20 @@ std::expected<void, std::string> validate_edits(
         std::size_t matches = count_occurrences(*current, edits[i].search);
 
         if (matches == 0) {
-            return std::unexpected(std::format(
-                "Edit {}: search text was not found in {}", i + 1, path
-            ));
+            return std::unexpected(std::format("Edit {}: search text was not found in {}", i + 1, path));
         }
 
         if (matches > 1) {
-            return std::unexpected(std::format(
-                "Edit {}: search text matched {} times in {}. Refusing ambiguous edit.",
-                i + 1, matches, path
-            ));
+            return std::unexpected(std::format("Edit {}: search text matched {} times in {}. Refusing ambiguous edit.",
+                                               i + 1, matches, path));
         }
     }
 
     return {};
 }
 
-std::expected<void, std::string> apply_edits(
-    const Project& project,
-    std::string_view path,
-    std::span<const FileEdit> edits
-) {
+std::expected<void, std::string> apply_edits(const Project &project, std::string_view path,
+                                             std::span<const FileEdit> edits) {
     if (auto valid = validate_edits(project, path, edits); !valid) {
         return std::unexpected(valid.error());
     }
@@ -117,7 +109,7 @@ std::expected<void, std::string> apply_edits(
         return std::unexpected(current.error());
     }
 
-    for (const auto& edit : edits) {
+    for (const auto &edit : edits) {
         auto pos = current->find(edit.search);
         if (pos != std::string::npos) {
             current->replace(pos, edit.search.size(), edit.replace);
@@ -126,7 +118,6 @@ std::expected<void, std::string> apply_edits(
 
     return project.write_file(path, *current);
 }
-
 
 std::expected<std::vector<FileWrite>, std::string> parse_multi_files(std::string_view response) {
     constexpr std::string_view start_prefix = "<<<FILE:";
@@ -161,8 +152,10 @@ std::expected<std::vector<FileWrite>, std::string> parse_multi_files(std::string
         }
 
         remaining.remove_prefix(header_end + start_suffix.size());
-        if (!remaining.empty() && remaining.front() == '\r') remaining.remove_prefix(1);
-        if (!remaining.empty() && remaining.front() == '\n') remaining.remove_prefix(1);
+        if (!remaining.empty() && remaining.front() == '\r')
+            remaining.remove_prefix(1);
+        if (!remaining.empty() && remaining.front() == '\n')
+            remaining.remove_prefix(1);
 
         auto body_end = remaining.find(end_marker);
         if (body_end == std::string_view::npos) {
@@ -170,13 +163,12 @@ std::expected<std::vector<FileWrite>, std::string> parse_multi_files(std::string
         }
 
         std::string_view body = remaining.substr(0, body_end);
-        if (!body.empty() && body.back() == '\n') body.remove_suffix(1);
-        if (!body.empty() && body.back() == '\r') body.remove_suffix(1);
+        if (!body.empty() && body.back() == '\n')
+            body.remove_suffix(1);
+        if (!body.empty() && body.back() == '\r')
+            body.remove_suffix(1);
 
-        files.push_back(FileWrite{
-            .path = std::string(raw_path),
-            .contents = std::string(body)
-        });
+        files.push_back(FileWrite{.path = std::string(raw_path), .contents = std::string(body)});
 
         remaining.remove_prefix(body_end + end_marker.size());
     }

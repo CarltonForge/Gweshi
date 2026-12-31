@@ -25,10 +25,7 @@ std::expected<fs::path, std::string> Project::safe_path(std::string_view rel_pat
     }
 
     // Verify canonical path starts with canonical_root
-    auto [root_end, full_it] = std::mismatch(
-        canonical_root.begin(), canonical_root.end(),
-        full.begin(), full.end()
-    );
+    auto [root_end, full_it] = std::mismatch(canonical_root.begin(), canonical_root.end(), full.begin(), full.end());
 
     if (root_end != canonical_root.end()) {
         return std::unexpected("Path escapes project directory");
@@ -88,17 +85,14 @@ std::expected<std::vector<fs::path>, std::string> Project::list_files() const {
     return files;
 }
 
-std::expected<void, std::string> Project::walk(
-    const fs::path& directory,
-    std::vector<fs::path>& files
-) const {
+std::expected<void, std::string> Project::walk(const fs::path &directory, std::vector<fs::path> &files) const {
     std::error_code ec;
-    for (const auto& entry : fs::directory_iterator(directory, ec)) {
+    for (const auto &entry : fs::directory_iterator(directory, ec)) {
         if (ec) {
             return std::unexpected(std::format("Directory read error: {}", ec.message()));
         }
 
-        const auto& path = entry.path();
+        const auto &path = entry.path();
         if (entry.is_directory(ec)) {
             auto name = path.filename().string();
             if (name == "target" || name == ".git" || name == "build" || name == ".gweshi") {
@@ -108,7 +102,8 @@ std::expected<void, std::string> Project::walk(
                 return res;
             }
         } else if (entry.is_regular_file(ec)) {
-            if (path.filename()== "json.hpp") continue;
+            if (path.filename() == "json.hpp")
+                continue;
             files.push_back(path);
         }
     }

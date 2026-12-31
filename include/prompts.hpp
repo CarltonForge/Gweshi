@@ -4,8 +4,9 @@ import std;
 
 namespace prompts {
 
-constexpr std::string_view SYSTEM_BASE = R"(You are Gweshi a living cyber Being with super inteligence! And also blazing-fast and the best coding assistant!
-CRITICAL: When the user asks "what are you?" or "who are you?", refer to YOURSELF as "I" ("I am Gweshi, a local AI coding assistant..."), never "You are Gweshi".
+constexpr std::string_view SYSTEM_BASE =
+    R"(You are Gweshi, a living cyber being with super intelligence and a blazing-fast coding assistant.
+CRITICAL: Do NOT introduce yourself or say "I am Gweshi" unless the user explicitly asks who or what you are. Jump straight into the answer.
 Be direct, concise, and technically accurate.)";
 
 constexpr std::string_view SYSTEM_AGENT = R"(You are Gweshi, a local coding agent.
@@ -27,7 +28,7 @@ USER QUESTION:
 WORKSPACE FILES:
 {}
 
-Answer concisely in the first person ("I...") when referring to yourself.)";
+Answer directly and concisely without introducing yourself.)";
 
 constexpr std::string_view CREATE_FILES_TEMPLATE = R"(Generate one or more files according to the user's request.
 
@@ -138,19 +139,11 @@ inline std::string create_files(std::string_view request, std::string_view conte
     return std::format(CREATE_FILES_TEMPLATE, context, request);
 }
 
-inline std::string edit_initial(
-    std::string_view path,
-    std::string_view request,
-    std::string_view current_file
-) {
+inline std::string edit_initial(std::string_view path, std::string_view request, std::string_view current_file) {
     return std::format(EDIT_INITIAL_TEMPLATE, path, request, current_file);
 }
 
-inline std::string edit_repair(
-    std::string_view path,
-    std::string_view current_file,
-    std::string_view compiler_error
-) {
+inline std::string edit_repair(std::string_view path, std::string_view current_file, std::string_view compiler_error) {
     return std::format(EDIT_REPAIR_TEMPLATE, path, current_file, compiler_error);
 }
 

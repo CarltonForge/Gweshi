@@ -4,7 +4,7 @@
 import std;
 
 struct GweshiConfig {
-    
+
     std::string model_path;
     std::string llama_server = "/opt/homebrew/bin/llama-server";
     std::uint16_t port = 8089;
@@ -16,9 +16,5 @@ struct GweshiConfig {
     static std::expected<GweshiConfig, std::string> load();
     std::expected<void, std::string> save() const;
 };
-void log_training_example(
-    std::string_view task_type,
-    std::string_view system_prompt,
-    std::string_view user_prompt,
-    std::string_view verified_output
-);
+void log_training_example(std::string_view task_type, std::string_view system_prompt, std::string_view user_prompt,
+                          std::string_view verified_output);

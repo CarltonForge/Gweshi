@@ -7,7 +7,7 @@ import std;
 namespace fs = std::filesystem;
 
 fs::path GweshiConfig::config_file_path() {
-    const char* home = std::getenv("HOME");
+    const char *home = std::getenv("HOME");
     if (home && *home) {
         return fs::path(home) / ".gweshi" / "config.json";
     }
@@ -25,14 +25,8 @@ std::expected<void, std::string> GweshiConfig::save() const {
         }
     }
 
-    nlohmann::json j = {
-        {"model", model_path},
-        {"llama_server", llama_server},
-        {"port", port},
-        {"context_size", context_size},
-        {"gpu_layers", gpu_layers},
-        {"api_key", api_key}
-    };
+    nlohmann::json j = {{"model", model_path},          {"llama_server", llama_server}, {"port", port},
+                        {"context_size", context_size}, {"gpu_layers", gpu_layers},     {"api_key", api_key}};
 
     std::ofstream file(path, std::ios::trunc);
     if (!file) {
@@ -63,7 +57,7 @@ std::expected<GweshiConfig, std::string> GweshiConfig::load() {
             cfg.context_size = j.value("context_size", cfg.context_size);
             cfg.gpu_layers = j.value("gpu_layers", cfg.gpu_layers);
             cfg.api_key = j.value("api_key", cfg.api_key);
-        } catch (const nlohmann::json::exception& e) {
+        } catch (const nlohmann::json::exception &e) {
             return std::unexpected(std::format("Invalid JSON in {}: {}", path.string(), e.what()));
         }
     } else {
@@ -72,13 +66,13 @@ std::expected<GweshiConfig, std::string> GweshiConfig::load() {
         }
     }
 
-    if (const char* env_model = std::getenv("GWESHI_MODEL"); env_model && *env_model) {
+    if (const char *env_model = std::getenv("GWESHI_MODEL"); env_model && *env_model) {
         cfg.model_path = env_model;
     }
-    if (const char* env_server = std::getenv("GWESHI_SERVER"); env_server && *env_server) {
+    if (const char *env_server = std::getenv("GWESHI_SERVER"); env_server && *env_server) {
         cfg.llama_server = env_server;
     }
-    if (const char* env_port = std::getenv("GWESHI_PORT"); env_port && *env_port) {
+    if (const char *env_port = std::getenv("GWESHI_PORT"); env_port && *env_port) {
         try {
             cfg.port = static_cast<std::uint16_t>(std::stoul(env_port));
         } catch (...) {
@@ -89,24 +83,17 @@ std::expected<GweshiConfig, std::string> GweshiConfig::load() {
     return cfg;
 }
 
-void log_training_example(
-    std::string_view task_type,
-    std::string_view system_prompt,
-    std::string_view user_prompt,
-    std::string_view verified_output
-) {
+void log_training_example(std::string_view task_type, std::string_view system_prompt, std::string_view user_prompt,
+                          std::string_view verified_output) {
     fs::path dataset_path = GweshiConfig::config_file_path().parent_path() / "dataset.jsonl";
     std::error_code ec;
     fs::create_directories(dataset_path.parent_path(), ec);
 
-    nlohmann::json record = {
-        {"task", task_type},
-        {"messages", {
-            {{"role", "system"}, {"content", system_prompt}},
-            {{"role", "user"}, {"content", user_prompt}},
-            {{"role", "assistant"}, {"content", verified_output}}
-        }}
-    };
+    nlohmann::json record = {{"task", task_type},
+                             {"messages",
+                              {{{"role", "system"}, {"content", system_prompt}},
+                               {{"role", "user"}, {"content", user_prompt}},
+                               {{"role", "assistant"}, {"content", verified_output}}}}};
 
     std::ofstream file(dataset_path, std::ios::app);
     if (file) {
