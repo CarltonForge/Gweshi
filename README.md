@@ -42,6 +42,9 @@ Configuration can be overridden using environment variables:
 - `/write <file> <contents>`: Write contents to a file
 - `/save <file>`: Save the last AI response to a file
 
+### Terminal Commands
+- `ls`, `pwd`, `cat <file>`, etc.: Run standard terminal commands directly
+
 ## Build Verification
 
 Gweshi includes a verification system that runs project checks using configured tools. The `/check` command executes verification and reports results.

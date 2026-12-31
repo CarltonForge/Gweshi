@@ -168,6 +168,15 @@ std::expected<std::vector<FileWrite>, std::string> parse_multi_files(std::string
         if (!body.empty() && body.back() == '\r')
             body.remove_suffix(1);
 
+        std::string lower_body(body);
+        for (char& c : lower_body) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        if (lower_body.find("// put ") != std::string::npos ||
+            lower_body.find("// your code here") != std::string::npos ||
+            lower_body.find("// implementation here") != std::string::npos ||
+            lower_body.find("// todo: implement") != std::string::npos) {
+            return std::unexpected(std::format("Generated {} contained lazy placeholder comments instead of full code", raw_path));
+        }
+
         files.push_back(FileWrite{.path = std::string(raw_path), .contents = std::string(body)});
 
         remaining.remove_prefix(body_end + end_marker.size());

@@ -10,6 +10,9 @@
 #include <ftxui/component/screen_interactive.hpp>
 #include <ftxui/dom/elements.hpp>
 
+#include <cstdio>
+#include <sys/wait.h>
+
 import std;
 
 namespace {
@@ -20,6 +23,30 @@ struct ChatEntry {
     MsgRole role;
     std::string text;
 };
+
+struct ShellOutput {
+    int exit_code = 0;
+    std::string output;
+};
+
+ShellOutput run_shell_command(const std::filesystem::path& work_dir, std::string_view cmd) {
+    std::string full_cmd = std::format("cd \"{}\" && {} 2>&1", work_dir.string(), cmd);
+    FILE* pipe = popen(full_cmd.c_str(), "r");
+    if (!pipe) {
+        return {-1, "Failed to spawn shell command."};
+    }
+
+    std::string result;
+    char buffer[4096];
+    while (std::fgets(buffer, sizeof(buffer), pipe) != nullptr) {
+        result += buffer;
+    }
+
+    int status = pclose(pipe);
+    int code = WIFEXITED(status) ? WEXITSTATUS(status) : status;
+    return {code, result};
+}
+
 
 std::pair<std::string_view, std::string_view> split_once(std::string_view sv, char delimiter) {
     auto pos = sv.find(delimiter);
@@ -760,9 +787,37 @@ int run_tui(Project &project, GweshiConfig &config, LlamaRuntime &runtime) {
                 finish();
                 return;
             }
-            append_msg(MsgRole::Error, "Unknown command. Try /ask, /create, /edit, /write, /save, /scan project, "
-                                       "/check, /ls, /read, /model, /clear, or /exit.");
+
+
+            if (in.starts_with('/')) {
+                append_msg(MsgRole::Error, "Unknown slash command. Try /ask, /create, /edit, /write, /save, /scan project, /check, /ls, /read, /model, /train, /clear, or /exit.");
+                finish();
+                return;
+            }
+
+            set_status(std::format("Running: {}", in));
+            ShellOutput sh = run_shell_command(project.root(), in);
+            std::string_view trimmed_out = trim(sh.output);
+
+            if (sh.exit_code == 0) {
+                append_msg(
+                    MsgRole::System,
+                    trimmed_out.empty()
+                        ? "Command completed (exit 0)"
+                        : std::string(trimmed_out)
+                );
+            } else {
+                append_msg(
+                    MsgRole::Error,
+                    trimmed_out.empty()
+                        ? std::format("Command failed with exit code {}", sh.exit_code)
+                        : std::format("{}\n(exit code {})", trimmed_out, sh.exit_code)
+                );
+            }
             finish();
+            return;
+            
+
         });
     };
     std::string input_text;
