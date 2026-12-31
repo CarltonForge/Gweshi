@@ -394,9 +394,12 @@ return approved;
 };
 append_msg(
 MsgRole::System,
+std::format(
 "Welcome to Gweshi Local AI.\n"
 "Commands: /ask  | /create  | /edit   | /write   | /save  | /scan project | /check | /ls | /read  | /model | /clear | /exit\n"
 "Scroll: Mouse Wheel or PageUp / PageDown"
+GWESHI_VERSION
+)
 );
 std::jthread wave_thread([&](std::stop_token st) {
 while (!st.stop_requested()) {
@@ -903,7 +906,7 @@ if (model_short.size() > 24) {
 model_short = model_short.substr(0, 21) + "...";
 }
 Element header = hbox({
-text(" GWESHI LOCAL AI ") | bold | inverted,
+text(std::format(" GWESHI LOCAL v{} ", GWESHI_VERSION)) | bold | inverted,
 text("  " + project.root().filename().string()) | bold | color(Color::White),
 filler(),
 text("Model: " + model_short + "  ") | color(Color::GrayLight),
