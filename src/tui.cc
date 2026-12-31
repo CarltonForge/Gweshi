@@ -38,20 +38,29 @@ std::string to_lower_copy(std::string_view sv) {
 }
 
 bool is_code_keyword(std::string_view tok) {
-    static constexpr std::array<std::string_view, 58> KEYWORDS = {
+    static constexpr auto KEYWORDS = std::to_array<std::string_view>({
         // C++ / C
         "auto",     "bool",      "break",  "case",     "catch",    "char",     "class",    "const",     "constexpr",
         "continue", "default",   "delete", "do",       "double",   "else",     "enum",     "explicit",  "export",
         "extern",   "false",     "float",  "for",      "if",       "import",   "inline",   "int",       "long",
         "module",   "namespace", "new",    "noexcept", "nullptr",  "operator", "private",  "protected", "public",
         "return",   "short",     "signed", "sizeof",   "static",   "struct",   "switch",   "template",  "this",
-        "throw",    "true",      "try",    "typedef",  "typename", "uint32_t", "uint64_t", "int32_t",   "unsigned",
-        "using",    "virtual",   "void",   "while",
-        // Rust / Shader extras
-    };
-    static constexpr std::array<std::string_view, 18> EXTRA_KEYWORDS = {
-        "fn",    "let",  "mut",  "pub",   "impl",  "trait", "match", "use",     "mod",
-        "crate", "self", "Self", "where", "async", "await", "loop",  "uniform", "layout"};
+        "throw",    "true",      "try",      "typedef",  "typename", "uint32_t", "uint64_t", "int32_t",   "unsigned",
+        "using",    "virtual",   "void",     "while"
+    });
+
+    static constexpr auto EXTRA_KEYWORDS = std::to_array<std::string_view>({
+        // Rust / Shader / Web
+        "fn",       "let",       "mut",         "pub",       "impl",      "trait",     "match",
+        "use",      "mod",       "crate",       "self",      "Self",      "where",     "async",
+        "await",    "loop",      "uniform",     "layout",    "in",        "out",       "html",
+        // Zig
+        "var",      "defer",     "errdefer",    "comptime",  "orelse",    "unreachable",
+        "union",    "error",     "test",        "undefined", "null",      "and",       "or",
+        "u8",       "u16",       "u32",         "u64",       "i32",       "f32",       "usize",
+        "anytype",  "anyerror"
+    });
+
     return std::ranges::find(KEYWORDS, tok) != KEYWORDS.end() ||
            std::ranges::find(EXTRA_KEYWORDS, tok) != EXTRA_KEYWORDS.end();
 }

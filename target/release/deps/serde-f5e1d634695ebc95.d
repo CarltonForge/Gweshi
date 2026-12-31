@@ -1,0 +1,14 @@
+/Users/abdullah/Documents/projects/Dev/Gweshi/target/release/deps/serde-f5e1d634695ebc95.d: /Users/abdullah/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.229/src/lib.rs /Users/abdullah/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.229/src/integer128.rs /Users/abdullah/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.229/src/private/mod.rs /Users/abdullah/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.229/src/private/de.rs /Users/abdullah/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.229/src/private/ser.rs /Users/abdullah/Documents/projects/Dev/Gweshi/target/release/build/serde-aa2bb32b0e734a95/out/private.rs
+
+/Users/abdullah/Documents/projects/Dev/Gweshi/target/release/deps/libserde-f5e1d634695ebc95.rlib: /Users/abdullah/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.229/src/lib.rs /Users/abdullah/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.229/src/integer128.rs /Users/abdullah/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.229/src/private/mod.rs /Users/abdullah/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.229/src/private/de.rs /Users/abdullah/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.229/src/private/ser.rs /Users/abdullah/Documents/projects/Dev/Gweshi/target/release/build/serde-aa2bb32b0e734a95/out/private.rs
+
+/Users/abdullah/Documents/projects/Dev/Gweshi/target/release/deps/libserde-f5e1d634695ebc95.rmeta: /Users/abdullah/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.229/src/lib.rs /Users/abdullah/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.229/src/integer128.rs /Users/abdullah/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.229/src/private/mod.rs /Users/abdullah/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.229/src/private/de.rs /Users/abdullah/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.229/src/private/ser.rs /Users/abdullah/Documents/projects/Dev/Gweshi/target/release/build/serde-aa2bb32b0e734a95/out/private.rs
+
+/Users/abdullah/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.229/src/lib.rs:
+/Users/abdullah/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.229/src/integer128.rs:
+/Users/abdullah/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.229/src/private/mod.rs:
+/Users/abdullah/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.229/src/private/de.rs:
+/Users/abdullah/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.229/src/private/ser.rs:
+/Users/abdullah/Documents/projects/Dev/Gweshi/target/release/build/serde-aa2bb32b0e734a95/out/private.rs:
+
+# env-dep:OUT_DIR=/Users/abdullah/Documents/projects/Dev/Gweshi/target/release/build/serde-aa2bb32b0e734a95/out

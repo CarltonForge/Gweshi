@@ -79,6 +79,10 @@ std::expected<VerificationResult, std::string> verify_project(const Project &pro
     if (fs::exists(root / "Makefile", ec)) {
         return run_tool(project, "make", {"make"});
     }
+    if (fs::exists(root / "build.zig", ec)) {
+        return run_tool(project, "zig build", {"zig", "build"});
+    }
+    
 
     return std::unexpected(
         "No supported build system detected (CMakeLists.txt, Cargo.toml, tsconfig.json, or Makefile)");
