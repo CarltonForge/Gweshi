@@ -5,6 +5,7 @@
 #include "prompts.hpp"
 #include "scanner.hpp"
 #include "verify.hpp"
+#include "edit_grammar.hpp"
 
 #include <ftxui/component/component.hpp>
 #include <ftxui/component/screen_interactive.hpp>
@@ -12,6 +13,10 @@
 
 #include <cstdio>
 #include <sys/wait.h>
+#include <mutex>
+#include <atomic>
+#include <thread>
+#include <condition_variable>
 
 import std;
 
@@ -47,7 +52,6 @@ ShellOutput run_shell_command(const std::filesystem::path& work_dir, std::string
     return {code, result};
 }
 
-
 std::pair<std::string_view, std::string_view> split_once(std::string_view sv, char delimiter) {
     auto pos = sv.find(delimiter);
     if (pos == std::string_view::npos) {
@@ -66,22 +70,19 @@ std::string to_lower_copy(std::string_view sv) {
 
 bool is_code_keyword(std::string_view tok) {
     static constexpr auto KEYWORDS = std::to_array<std::string_view>({
-        // C++ / C
         "auto",     "bool",      "break",  "case",     "catch",    "char",     "class",    "const",     "constexpr",
         "continue", "default",   "delete", "do",       "double",   "else",     "enum",     "explicit",  "export",
         "extern",   "false",     "float",  "for",      "if",       "import",   "inline",   "int",       "long",
         "module",   "namespace", "new",    "noexcept", "nullptr",  "operator", "private",  "protected", "public",
         "return",   "short",     "signed", "sizeof",   "static",   "struct",   "switch",   "template",  "this",
-        "throw",    "true",      "try",      "typedef",  "typename", "uint32_t", "uint64_t", "int32_t",   "unsigned",
-        "using",    "virtual",   "void",     "while"
+        "throw",    "true",      "try",    "typedef",  "typename", "uint32_t", "uint64_t", "int32_t",   "unsigned",
+        "using",    "virtual",   "void",   "while"
     });
 
     static constexpr auto EXTRA_KEYWORDS = std::to_array<std::string_view>({
-        // Rust / Shader / Web
         "fn",       "let",       "mut",         "pub",       "impl",      "trait",     "match",
         "use",      "mod",       "crate",       "self",      "Self",      "where",     "async",
         "await",    "loop",      "uniform",     "layout",    "in",        "out",       "html",
-        // Zig
         "var",      "defer",     "errdefer",    "comptime",  "orelse",    "unreachable",
         "union",    "error",     "test",        "undefined", "null",      "and",       "or",
         "u8",       "u16",       "u32",         "u64",       "i32",       "f32",       "usize",
@@ -92,18 +93,16 @@ bool is_code_keyword(std::string_view tok) {
            std::ranges::find(EXTRA_KEYWORDS, tok) != EXTRA_KEYWORDS.end();
 }
 
-// Syntax-highlights a single line of code with vertical brace-scope guide lines (│)
 ftxui::Element render_code_line(std::string_view raw_line, int scope_depth) {
     using namespace ftxui;
-    const Color google_blue = Color::RGB(138, 180, 248);  // Keywords
-    const Color string_green = Color::RGB(129, 201, 149); // Strings
-    const Color num_yellow = Color::RGB(253, 214, 99);    // Numbers
-    const Color comment_gray = Color::RGB(130, 138, 150); // Comments
-    const Color guide_gray = Color::RGB(75, 82, 95);      // Vertical │ scope guides
+    const Color google_blue = Color::RGB(138, 180, 248);
+    const Color string_green = Color::RGB(129, 201, 149);
+    const Color num_yellow = Color::RGB(253, 214, 99);
+    const Color comment_gray = Color::RGB(130, 138, 150);
+    const Color guide_gray = Color::RGB(75, 82, 95);
 
     Elements row;
 
-    // Count leading spaces (2 or 4 spaces per indent level) to draw vertical scope guides
     std::size_t leading_spaces = 0;
     while (leading_spaces < raw_line.size() && raw_line[leading_spaces] == ' ') {
         ++leading_spaces;
@@ -133,7 +132,6 @@ ftxui::Element render_code_line(std::string_view raw_line, int scope_depth) {
         return hbox(std::move(row));
     }
 
-    // Preprocessor directives (#include, #pragma, etc.)
     if (code.starts_with('#')) {
         row.push_back(text(std::string(code)) | color(Color::MagentaLight));
         return hbox(std::move(row));
@@ -141,13 +139,11 @@ ftxui::Element render_code_line(std::string_view raw_line, int scope_depth) {
 
     std::size_t i = 0;
     while (i < code.size()) {
-        // Line comment //
         if (i + 1 < code.size() && code[i] == '/' && code[i + 1] == '/') {
             row.push_back(text(std::string(code.substr(i))) | color(comment_gray));
             break;
         }
 
-        // String literal "..." or '...'
         if (code[i] == '"' || code[i] == '\'') {
             char quote = code[i];
             std::size_t end = i + 1;
@@ -167,7 +163,6 @@ ftxui::Element render_code_line(std::string_view raw_line, int scope_depth) {
             continue;
         }
 
-        // Numbers
         if (std::isdigit(static_cast<unsigned char>(code[i])) &&
             (i == 0 || !std::isalnum(static_cast<unsigned char>(code[i - 1])))) {
             std::size_t end = i;
@@ -179,7 +174,6 @@ ftxui::Element render_code_line(std::string_view raw_line, int scope_depth) {
             continue;
         }
 
-        // Identifiers & Keywords
         if (std::isalpha(static_cast<unsigned char>(code[i])) || code[i] == '_') {
             std::size_t end = i;
             while (end < code.size() && (std::isalnum(static_cast<unsigned char>(code[end])) || code[end] == '_')) {
@@ -189,7 +183,6 @@ ftxui::Element render_code_line(std::string_view raw_line, int scope_depth) {
             if (is_code_keyword(word)) {
                 row.push_back(text(std::string(word)) | bold | color(google_blue));
             } else if (end < code.size() && code[end] == '(') {
-                // Function call / definition name
                 row.push_back(text(std::string(word)) | color(Color::CyanLight));
             } else {
                 row.push_back(text(std::string(word)) | color(Color::White));
@@ -198,14 +191,12 @@ ftxui::Element render_code_line(std::string_view raw_line, int scope_depth) {
             continue;
         }
 
-        // Highlight { and } braces so function boundaries stand out
         if (code[i] == '{' || code[i] == '}') {
             row.push_back(text(std::string(1, code[i])) | bold | color(Color::YellowLight));
             ++i;
             continue;
         }
 
-        // Other punctuation / whitespace
         std::size_t end = i + 1;
         while (end < code.size() && !std::isalnum(static_cast<unsigned char>(code[end])) && code[end] != '_' &&
                code[end] != '"' && code[end] != '\'' && code[end] != '{' && code[end] != '}' &&
@@ -274,7 +265,6 @@ ftxui::Element render_markdown_line(const std::string &line, ftxui::Color base_c
     return hflow(std::move(segments));
 }
 
-// Renders markdown prose + bordered syntax-highlighted code blocks with brace-scope lines
 ftxui::Element render_rich_message(const std::string &text, ftxui::Color col = ftxui::Color::Default) {
     using namespace ftxui;
     Elements blocks;
@@ -312,7 +302,6 @@ ftxui::Element render_rich_message(const std::string &text, ftxui::Color col = f
                 flush_code_block();
             }
         } else if (in_code_block) {
-            // Adjust scope depth before rendering if line starts with closing brace '}'
             int closes_before = 0;
             for (char c : trimmed_line) {
                 if (c == '}')
@@ -322,7 +311,6 @@ ftxui::Element render_rich_message(const std::string &text, ftxui::Color col = f
             }
             int render_depth = std::max(0, brace_depth - closes_before);
             code_lines.push_back(render_code_line(line, render_depth));
-            // Update brace depth for subsequent lines
             for (char c : line) {
                 if (c == '{')
                     ++brace_depth;
@@ -346,13 +334,13 @@ ftxui::Element render_rich_message(const std::string &text, ftxui::Color col = f
         start = end + 1;
     }
 
-    // Flush unclosed code block while tokens are still streaming live
     if (in_code_block) {
         flush_code_block();
     }
 
     return vbox(std::move(blocks));
 }
+
 std::string render_wave_frame(std::size_t tick) {
     static constexpr std::array<std::string_view, 8> BARS = {"▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"};
     std::string wave;
@@ -366,7 +354,14 @@ std::string render_wave_frame(std::size_t tick) {
     }
     return wave;
 }
+
+// Helper to check if a runtime error is an abort sentinel
+bool is_abort_error(const std::string &err) {
+    return err == "__ABORTED__";
+}
+
 } // namespace
+
 int run_tui(Project &project, GweshiConfig &config, LlamaRuntime &runtime) {
     using namespace ftxui;
     auto screen = ScreenInteractive::FullscreenAlternateScreen();
@@ -376,7 +371,7 @@ int run_tui(Project &project, GweshiConfig &config, LlamaRuntime &runtime) {
     std::atomic<bool> is_thinking{false};
     std::atomic<std::size_t> wave_tick{0};
     std::string status_text = "Ready";
-    float scroll_y = 1.0f; // 1.0f = pinned to bottom
+    float scroll_y = 1.0f;
     std::mutex approval_mutex;
     std::condition_variable approval_cv;
     bool awaiting_approval = false;
@@ -384,6 +379,7 @@ int run_tui(Project &project, GweshiConfig &config, LlamaRuntime &runtime) {
     std::optional<bool> approval_result;
     std::vector<std::string> cmd_history;
     int history_idx = -1;
+    
     auto append_msg = [&](MsgRole role, std::string text) {
         {
             std::lock_guard lock(state_mutex);
@@ -392,6 +388,7 @@ int run_tui(Project &project, GweshiConfig &config, LlamaRuntime &runtime) {
         }
         screen.PostEvent(Event::Custom);
     };
+    
     auto append_stream_token = [&](std::string_view token) {
         {
             std::lock_guard lock(state_mutex);
@@ -404,6 +401,7 @@ int run_tui(Project &project, GweshiConfig &config, LlamaRuntime &runtime) {
         }
         screen.PostEvent(Event::Custom);
     };
+    
     auto set_status = [&](std::string s) {
         {
             std::lock_guard lock(state_mutex);
@@ -411,6 +409,7 @@ int run_tui(Project &project, GweshiConfig &config, LlamaRuntime &runtime) {
         }
         screen.PostEvent(Event::Custom);
     };
+    
     auto request_user_approval = [&](std::string prompt_msg) -> bool {
         {
             std::lock_guard lock(approval_mutex);
@@ -428,10 +427,14 @@ int run_tui(Project &project, GweshiConfig &config, LlamaRuntime &runtime) {
         screen.PostEvent(Event::Custom);
         return approved;
     };
+
     append_msg(MsgRole::System, std::format("Welcome to Gweshi Local AI.\n"
                                             "Commands: /ask  | /create  | /edit   | /write   | /save  | /scan project "
-                                            "| /check | /ls | /read  | /model | /clear | /exit\n"
-                                            "Scroll: Mouse Wheel or PageUp / PageDown" GWESHI_VERSION));
+                                            "| /check | /ls | /read  | /model | /train | /clear | /exit\n"
+                                            "Scroll: Mouse Wheel or PageUp / PageDown\n"
+                                            "Abort: Press Escape during generation to cancel.\n"
+                                            GWESHI_VERSION));
+
     std::jthread wave_thread([&](std::stop_token st) {
         while (!st.stop_requested()) {
             if (is_thinking.load(std::memory_order_relaxed)) {
@@ -443,7 +446,9 @@ int run_tui(Project &project, GweshiConfig &config, LlamaRuntime &runtime) {
             }
         }
     });
+
     std::jthread worker_thread;
+    
     auto dispatch_command = [&](std::string raw_cmd) {
         std::string_view input = trim(raw_cmd);
         if (input.empty())
@@ -460,10 +465,11 @@ int run_tui(Project &project, GweshiConfig &config, LlamaRuntime &runtime) {
             return;
         }
         if (is_thinking.load()) {
-            append_msg(MsgRole::System, "Gweshi is still busy—wait for the current task to finish.");
+            append_msg(MsgRole::System, "Gweshi is still busy—wait or press Escape to cancel.");
             return;
         }
         append_msg(MsgRole::User, std::string(input));
+        
         worker_thread = std::jthread([&, cmd_str = std::string(input)]() {
             is_thinking.store(true);
             set_status("Working...");
@@ -473,6 +479,7 @@ int run_tui(Project &project, GweshiConfig &config, LlamaRuntime &runtime) {
             };
             std::string_view in = trim(cmd_str);
             std::error_code ec;
+            
             if (in == "/model") {
                 append_msg(MsgRole::System, std::format("Model: {}\nServer: {} (port {}, ctx {})", config.model_path,
                                                         config.llama_server, config.port, config.context_size));
@@ -572,7 +579,7 @@ int run_tui(Project &project, GweshiConfig &config, LlamaRuntime &runtime) {
                 auto [raw_path, contents] = split_once(in.substr(7), ' ');
                 std::string_view path = trim(raw_path);
                 if (path.empty() || contents.empty()) {
-                    append_msg(MsgRole::Error, "Usage: /write  ");
+                    append_msg(MsgRole::Error, "Usage: /write <path> <contents>");
                     finish();
                     return;
                 }
@@ -597,7 +604,7 @@ int run_tui(Project &project, GweshiConfig &config, LlamaRuntime &runtime) {
                     cached_reply = last_response;
                 }
                 if (path.empty() || cached_reply.empty()) {
-                    append_msg(MsgRole::Error, "Nothing to save or missing filename. Usage: /save ");
+                    append_msg(MsgRole::Error, "Nothing to save or missing filename. Usage: /save <path>");
                     finish();
                     return;
                 }
@@ -628,11 +635,15 @@ int run_tui(Project &project, GweshiConfig &config, LlamaRuntime &runtime) {
                 std::string compact = compact_scan_json(*scan_data);
                 set_status("Generating summary...");
                 if (auto res = runtime.chat_stream(prompts::system_base(), prompts::scan_summary(compact),
-                                                   append_stream_token, 160)) {
+                                                   append_stream_token, 1024)) {
                     std::lock_guard lock(state_mutex);
                     last_response = *res;
                 } else {
-                    append_msg(MsgRole::Error, res.error());
+                    if (is_abort_error(res.error())) {
+                        append_msg(MsgRole::System, "⚠ Generation cancelled by user.");
+                    } else {
+                        append_msg(MsgRole::Error, res.error());
+                    }
                 }
                 finish();
                 return;
@@ -651,7 +662,11 @@ int run_tui(Project &project, GweshiConfig &config, LlamaRuntime &runtime) {
                     std::lock_guard lock(state_mutex);
                     last_response = *res;
                 } else {
-                    append_msg(MsgRole::Error, res.error());
+                    if (is_abort_error(res.error())) {
+                        append_msg(MsgRole::System, "⚠ Generation cancelled by user.");
+                    } else {
+                        append_msg(MsgRole::Error, res.error());
+                    }
                 }
                 finish();
                 return;
@@ -659,7 +674,7 @@ int run_tui(Project &project, GweshiConfig &config, LlamaRuntime &runtime) {
             if (in.starts_with("/create ")) {
                 std::string_view req = trim(in.substr(8));
                 if (req.empty()) {
-                    append_msg(MsgRole::Error, "Usage: /create ");
+                    append_msg(MsgRole::Error, "Usage: /create <request>");
                     finish();
                     return;
                 }
@@ -668,7 +683,11 @@ int run_tui(Project &project, GweshiConfig &config, LlamaRuntime &runtime) {
                 set_status("Generating files...");
                 auto response = runtime.chat(prompts::system_agent(), prompts::create_files(req, context_str), 6144);
                 if (!response) {
-                    append_msg(MsgRole::Error, response.error());
+                    if (is_abort_error(response.error())) {
+                        append_msg(MsgRole::System, "⚠ Generation cancelled by user.");
+                    } else {
+                        append_msg(MsgRole::Error, response.error());
+                    }
                     finish();
                     return;
                 }
@@ -707,87 +726,135 @@ int run_tui(Project &project, GweshiConfig &config, LlamaRuntime &runtime) {
                 return;
             }
             if (in.starts_with("/edit ")) {
-                auto [raw_path, raw_req] = split_once(in.substr(6), ' ');
-                std::string_view path = trim(raw_path);
-                std::string_view req = trim(raw_req);
-                if (path.empty() || req.empty()) {
-                    append_msg(MsgRole::Error, "Usage: /edit  ");
-                    finish();
-                    return;
-                }
-                auto original = project.read_file(path);
-                if (!original) {
-                    append_msg(MsgRole::Error, original.error());
-                    finish();
-                    return;
-                }
-                std::string current_file = *original;
-                std::optional<std::string> last_err;
-                bool succeeded = false;
-                bool approved = false;
-                for (std::size_t attempt = 1; attempt <= 3; ++attempt) {
-                    set_status(std::format("Generating edit ({}/3)...", attempt));
-                    std::string prompt =
-                        (attempt == 1) ? prompts::edit_initial(path, req, current_file)
-                                       : prompts::edit_repair(path, current_file, last_err.value_or("Compiler error"));
-                    auto response = runtime.chat(prompts::system_agent(), prompt, 1536);
-                    if (!response) {
-                        last_err = response.error();
-                        append_msg(MsgRole::Error, *last_err);
-                        continue;
-                    }
-                    std::string_view trimmed_resp = trim(*response);
-                    append_msg(MsgRole::Assistant, std::format("diff\n{}\n", trimmed_resp));
-                    auto edits = parse_edits(trimmed_resp);
-                    if (!edits) {
-                        last_err = edits.error();
-                        append_msg(MsgRole::Error, std::format("Parse failed: {}", *last_err));
-                        continue;
-                    }
-                    if (auto val = validate_edits(project, path, *edits); !val) {
-                        last_err = val.error();
-                        append_msg(MsgRole::Error, std::format("Validation failed: {}", *last_err));
-                        continue;
-                    }
-                    if (!approved) {
-                        if (!request_user_approval(
-                                std::format("Apply {} edit block(s) to '{}'?", edits->size(), path))) {
-                            append_msg(MsgRole::System, "Edit cancelled.");
-                            break;
-                        }
-                        approved = true;
-                    }
-                    if (auto app = apply_edits(project, path, *edits); !app) {
-                        last_err = app.error();
-                        append_msg(MsgRole::Error, *last_err);
-                        continue;
-                    }
-                    current_file = project.read_file(path).value_or(current_file);
-                    append_msg(MsgRole::System, "Edit applied. Running verification...");
-                    set_status("Verifying build...");
-                    auto ver = verify_project(project);
-                    if (!ver) {
-                        last_err = ver.error();
-                        append_msg(MsgRole::Error, *last_err);
-                        continue;
-                    }
-                    if (ver->success) {
-                        log_training_example("edit", prompts::system_agent(), prompt, trimmed_resp);
-                        append_msg(MsgRole::System, std::format("{} passed! Edit complete.", ver->tool_name));
-                        succeeded = true;
-                        break;
-                    }
-                    append_msg(MsgRole::Error, std::format("{} failed:\n{}", ver->tool_name, ver->output));
-                    last_err = ver->output;
-                }
-                if (!succeeded && approved) {
-                    (void)project.write_file(path, *original);
-                    append_msg(MsgRole::System, "All attempts failed. Original file restored.");
-                }
-                finish();
-                return;
-            }
+    auto [raw_path, raw_req] = split_once(in.substr(6), ' ');
+    std::string_view path = trim(raw_path);
+    std::string_view req = trim(raw_req);
+    if (path.empty() || req.empty()) {
+        append_msg(MsgRole::Error, "Usage: /edit <path> <request>");
+        finish();
+        return;
+    }
+    auto original = project.read_file(path);
+    if (!original) {
+        append_msg(MsgRole::Error, original.error());
+        finish();
+        return;
+    }
+    std::string current_file = *original;
+    std::optional<std::string> last_err;
+    bool succeeded = false;
+    bool approved = false;
+    
+    // Generate line hints once
+    std::string line_hints = generate_line_hints(current_file, req);
+    if (!line_hints.empty()) {
+        append_msg(MsgRole::System, std::format("📍 Found relevant code hints:\n{}", line_hints));
+    }
+    
+    // Start with 8192 tokens, will auto-increase if truncated
+    std::uint32_t current_max_tokens = 8192;
+    
+    for (std::size_t attempt = 1; attempt <= 4; ++attempt) {
+        set_status(std::format("Generating edit ({}/4)...", attempt));
+        
+        std::string prompt;
+        if (attempt == 1) {
+            prompt = prompts::edit_initial(path, req, current_file, line_hints);
+        } else if (last_err && (last_err->find("not found in") != std::string::npos || 
+                                last_err->find("matched more than once") != std::string::npos ||
+                                last_err->find("Parse failed") != std::string::npos)) {
+            prompt = prompts::edit_retry(path, current_file, req, *last_err);
+        } else {
+            prompt = prompts::edit_repair(path, current_file, last_err.value_or("Compiler error"), req);
+        }
 
+        auto response = runtime.chat(prompts::system_agent(), prompt, current_max_tokens);
+        if (!response) {
+            if (is_abort_error(response.error())) {
+                append_msg(MsgRole::System, "⚠ Edit generation cancelled by user.");
+                break;
+            }
+            last_err = response.error();
+            append_msg(MsgRole::Error, std::format("LLM Error: {}", *last_err));
+            continue;
+        }
+        
+        std::string_view trimmed_resp = trim(*response);
+        
+        // TRUNCATION DETECTION: Check if response was cut off
+        if (is_response_truncated(trimmed_resp)) {
+            append_msg(MsgRole::System, std::format("⚠ Response truncated (attempt {}/4). Retrying with more tokens...", attempt));
+            
+            // Double the token limit for next attempt
+            current_max_tokens = std::min(current_max_tokens * 2, 16384u);
+            
+            // Don't count this as a failed attempt, just retry
+            --attempt;
+            if (attempt >= 4) {
+                append_msg(MsgRole::Error, "Max token limit reached. Response still truncated.");
+                break;
+            }
+            continue;
+        }
+        
+        append_msg(MsgRole::Assistant, std::format("```diff\n{}\n```", trimmed_resp));
+        
+        auto edits = parse_edits(trimmed_resp);
+        if (!edits) {
+            last_err = edits.error();
+            append_msg(MsgRole::Error, std::format("Parse failed: {}", *last_err));
+            continue;
+        }
+        
+        if (auto val = validate_edits(project, path, *edits); !val) {
+            last_err = val.error();
+            append_msg(MsgRole::Error, std::format("Validation failed: {}", *last_err));
+            continue;
+        }
+        
+        if (!approved) {
+            if (!request_user_approval(std::format("Apply {} edit block(s) to '{}'?", edits->size(), path))) {
+                append_msg(MsgRole::System, "Edit cancelled.");
+                break;
+            }
+            approved = true;
+        }
+        
+        if (auto app = apply_edits(project, path, *edits); !app) {
+            last_err = app.error();
+            append_msg(MsgRole::Error, std::format("Apply failed: {}", *last_err));
+            continue;
+        }
+        
+        current_file = project.read_file(path).value_or(current_file);
+        append_msg(MsgRole::System, "Edit applied. Running verification...");
+        set_status("Verifying build...");
+        
+        auto ver = verify_project(project);
+        if (!ver) {
+            last_err = ver.error();
+            append_msg(MsgRole::Error, std::format("Verification failed: {}", *last_err));
+            continue;
+        }
+        
+        if (ver->success) {
+            log_training_example("edit", prompts::system_agent(), prompt, trimmed_resp);
+            append_msg(MsgRole::System, std::format("{} passed! Edit complete.", ver->tool_name));
+            succeeded = true;
+            break;
+        }
+        
+        append_msg(MsgRole::Error, std::format("{} failed:\n{}", ver->tool_name, ver->output));
+        last_err = ver->output;
+    }
+    
+    if (!succeeded && approved) {
+        (void)project.write_file(path, *original);
+        append_msg(MsgRole::System, "All attempts failed. Original file restored.");
+    }
+    finish();
+    return;
+}
 
             if (in.starts_with('/')) {
                 append_msg(MsgRole::Error, "Unknown slash command. Try /ask, /create, /edit, /write, /save, /scan project, /check, /ls, /read, /model, /train, /clear, or /exit.");
@@ -816,10 +883,9 @@ int run_tui(Project &project, GweshiConfig &config, LlamaRuntime &runtime) {
             }
             finish();
             return;
-            
-
         });
     };
+
     std::string input_text;
     InputOption input_opt;
     input_opt.multiline = false;
@@ -832,6 +898,7 @@ int run_tui(Project &project, GweshiConfig &config, LlamaRuntime &runtime) {
             dispatch_command(std::move(to_run));
         }
     };
+    
     Component input_box = Input(&input_text, "Type a command (/ask, /create, /edit, /scan project)...", input_opt);
     Component root_component = CatchEvent(input_box, [&](Event event) {
         {
@@ -850,6 +917,15 @@ int run_tui(Project &project, GweshiConfig &config, LlamaRuntime &runtime) {
                 return true;
             }
         }
+        
+        // ABORT MECHANISM: Escape during generation cancels the in-flight request
+        if (event == Event::Escape && is_thinking.load(std::memory_order_relaxed)) {
+            runtime.request_abort();
+            set_status("Cancelling...");
+            append_msg(MsgRole::System, "⚠ Abort requested. Waiting for generation to stop...");
+            return true;
+        }
+        
         // Mouse wheel & PageUp/PageDown scrolling
         if (event.is_mouse()) {
             if (event.mouse().button == Mouse::WheelUp) {
@@ -891,6 +967,7 @@ int run_tui(Project &project, GweshiConfig &config, LlamaRuntime &runtime) {
         }
         return false;
     });
+
     auto renderer = Renderer(root_component, [&] {
         Elements chat_elements;
         std::string current_status;
@@ -923,7 +1000,9 @@ int run_tui(Project &project, GweshiConfig &config, LlamaRuntime &runtime) {
         if (is_thinking.load(std::memory_order_relaxed)) {
             std::string wave = render_wave_frame(wave_tick.load(std::memory_order_relaxed));
             wave_bar = hbox({text("  " + wave + " ") | bold | color(Color::RGB(138, 180, 248)),
-                             text(current_status) | color(Color::YellowLight)});
+                             text(current_status) | color(Color::YellowLight),
+                             filler(),
+                             text(" [Esc to cancel] ") | color(Color::GrayDark)});
         }
         Element bottom_bar;
         {
@@ -951,6 +1030,7 @@ int run_tui(Project &project, GweshiConfig &config, LlamaRuntime &runtime) {
         Element body = vbox(std::move(chat_elements)) | focusPositionRelative(0.0f, current_scroll) | yframe | flex;
         return vbox({header, body, wave_bar, bottom_bar});
     });
+    
     screen.Loop(renderer);
     return 0;
 }

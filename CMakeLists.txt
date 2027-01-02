@@ -1,13 +1,14 @@
-cmake_minimum_required(VERSION 4.5)
+cmake_minimum_required(VERSION 3.28)
 
-if(APPLE AND CMAKE_CXX_COMPILER MATCHES "homebrew")
+if(APPLE)
     execute_process(COMMAND brew --prefix llvm OUTPUT_VARIABLE LLVM_PREFIX OUTPUT_STRIP_TRAILING_WHITESPACE)
+    set(CMAKE_CXX_COMPILER "${LLVM_PREFIX}/bin/clang++")
     set(CMAKE_CXX_STDLIB_MODULES_JSON "${LLVM_PREFIX}/lib/c++/libc++.modules.json")
     set(CMAKE_CXX_FLAGS_INIT "-stdlib=libc++ -nostdinc++ -isystem ${LLVM_PREFIX}/include/c++/v1")
     set(CMAKE_EXE_LINKER_FLAGS_INIT "-L${LLVM_PREFIX}/lib/c++ -Wl,-rpath,${LLVM_PREFIX}/lib/c++ -lc++")
 endif()
 
-project(gweshi VERSION 0.3.1 LANGUAGES CXX)
+project(gweshi VERSION 0.5.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -53,6 +54,7 @@ add_executable(gweshi
     ${CORE_SOURCES}
     ${PLATFORM_SOURCES}
 )
+
 target_compile_definitions(gweshi PRIVATE GWESHI_VERSION="${PROJECT_VERSION}")
 
 target_include_directories(gweshi PRIVATE include src)

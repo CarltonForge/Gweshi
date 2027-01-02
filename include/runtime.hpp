@@ -2,6 +2,7 @@
 
 #include "config.hpp"
 #include <sys/types.h>
+#include <atomic>
 import std;
 
 typedef void CURL;
@@ -12,6 +13,7 @@ class LlamaRuntime {
     pid_t server_pid_ = -1;
     std::string base_url_;
     std::string api_key_;
+    mutable std::atomic<bool> abort_requested_{false};
 
     LlamaRuntime(CURL *client, pid_t pid, std::string base_url, std::string api_key);
 
@@ -29,12 +31,15 @@ class LlamaRuntime {
     static std::expected<LlamaRuntime, std::string> start(const GweshiConfig &config);
     static void stop_daemon(std::uint16_t port);
 
+    void request_abort();
+    bool is_abort_requested() const;
+
     std::expected<std::string, std::string> chat(std::string_view system_prompt, std::string_view user_prompt,
-                                                 std::uint32_t max_tokens = 512) const;
+                                                 std::uint32_t max_tokens = 4096) const;
 
     std::expected<std::string, std::string> chat_stream(std::string_view system_prompt, std::string_view user_prompt,
                                                         const std::function<void(std::string_view)> &on_token,
-                                                        std::uint32_t max_tokens = 512) const;
+                                                        std::uint32_t max_tokens = 4096) const;
 };
 
 constexpr std::string_view trim(std::string_view s) {

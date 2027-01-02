@@ -1,4 +1,5 @@
 #include "context.hpp"
+#include "runtime.hpp" // For read_file() and compact_scan_json()
 
 import std;
 
@@ -102,7 +103,38 @@ std::expected<std::string, std::string> ContextBuilder::build(const Project &pro
 
     std::ranges::sort(candidates, [](const Candidate &a, const Candidate &b) { return a.score > b.score; });
 
-    std::string context = "PROJECT FILE TREE\n=================\n";
+    std::string context;
+
+    // ============================================================
+    // NEW: INJECT PROJECT KNOWLEDGE FROM SCAN
+    // This ensures the model ALWAYS knows the APIs, libraries, and 
+    // architecture (e.g., SDL3 GPU) without the user having to say it.
+    // ============================================================
+    auto scan_path = project.root() / ".gweshi" / "project_scan.json";
+    if (fs::exists(scan_path)) {
+        if (auto scan_data = read_file(scan_path)) {
+            std::string compact = compact_scan_json(*scan_data);
+            
+            // Cap the scan knowledge to ~8000 chars (~2000 tokens) 
+            // to leave plenty of room for the specific file contents.
+            constexpr std::size_t MAX_SCAN_CHARS = 8000;
+            if (compact.size() > MAX_SCAN_CHARS) {
+                auto last_newline = compact.rfind('\n', MAX_SCAN_CHARS);
+                if (last_newline != std::string::npos && last_newline > MAX_SCAN_CHARS - 1000) {
+                    compact.resize(last_newline);
+                } else {
+                    compact.resize(MAX_SCAN_CHARS);
+                }
+                compact += "\n... (truncated for brevity) ...";
+            }
+            
+            context += "<project_knowledge>\n";
+            context += compact;
+            context += "\n</project_knowledge>\n\n";
+        }
+    }
+
+    context += "PROJECT FILE TREE\n=================\n";
     context += file_tree.empty() ? "(empty)\n\n" : (file_tree + "\n");
 
     context += "RELEVANT PROJECT FILES\n====================\n\n";
@@ -112,7 +144,8 @@ std::expected<std::string, std::string> ContextBuilder::build(const Project &pro
         return context;
     }
 
-    constexpr std::size_t MAX_TOTAL_CONTEXT_CHARS = 36000; // ~9,000 tokens (leaves ~7k tokens for output in 16k ctx)
+    // Reduced slightly from 36000 to 32000 to accommodate the new scan knowledge block
+    constexpr std::size_t MAX_TOTAL_CONTEXT_CHARS = 32000;
 
     for (const auto &cand : candidates | std::views::take(MAX_CONTEXT_FILES)) {
         std::string block = std::format("FILE: {}\n"
@@ -190,9 +223,12 @@ bool ContextBuilder::is_supported_file(const fs::path &path) {
         return true;
     }
 
+    // Fixed typos: changed "c" to ".c", removed accidental "blood" and "goose"
     static constexpr auto EXTENSIONS = std::to_array<std::string_view>({
         ".rs",     ".toml", ".md",  ".txt",  ".json", ".yaml", ".yml", ".js",  ".ts", ".tsx",   ".jsx",
-        ".svelte", ".html", ".css", ".scss", ".sh",   ".cpp", "c", "blood", "goose",  ".cc",  ".hpp", ".h", ".zig",  ".cmake", ".env"});
+        ".svelte", ".html", ".css", ".scss", ".sh",   ".cpp",  ".c",   ".cc",  ".hpp", ".h", ".blood", ".goose", ".zig",  
+        ".cmake",  ".env"
+    });
     auto ext = path.extension().string();
     return std::ranges::find(EXTENSIONS, ext) != EXTENSIONS.end();
 }

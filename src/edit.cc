@@ -1,4 +1,5 @@
 #include "edit.hpp"
+#include "runtime.hpp"  // for trim()
 
 import std;
 
@@ -13,6 +14,38 @@ std::string trim_block(std::string_view sv) {
     if (end == std::string_view::npos)
         return {};
     return std::string(sv.substr(0, end + 1));
+}
+
+// First line that is exactly `marker` (trailing blanks allowed), so that a
+// comment such as "// =======" is not taken for a separator.
+std::size_t find_marker(std::string_view text, std::string_view marker) {
+    for (auto pos = text.find(marker); pos != std::string_view::npos; pos = text.find(marker, pos + 1)) {
+        if (pos != 0 && text[pos - 1] != '\n')
+            continue;
+        auto rest = text.substr(pos + marker.size());
+        rest = rest.substr(0, rest.find('\n'));
+        if (rest.find_first_not_of(" \t\r") == std::string_view::npos)
+            return pos;
+    }
+    return std::string_view::npos;
+}
+
+// Applies every edit in memory, in order. Any failure rejects the whole set.
+std::expected<std::string, std::string> patch(std::string content, std::string_view path,
+                                              std::span<const FileEdit> edits) {
+    for (std::size_t i = 0; i < edits.size(); ++i) {
+        const auto &search = edits[i].search;
+        const auto pos = content.find(search);
+        if (pos == std::string::npos) {
+            return std::unexpected(std::format("Edit {}: search text was not found in {}", i + 1, path));
+        }
+        if (content.find(search, pos + 1) != std::string::npos) {
+            return std::unexpected(std::format(
+                "Edit {}: search text matched more than once in {}. Include more surrounding lines.", i + 1, path));
+        }
+        content.replace(pos, search.size(), edits[i].replace);
+    }
+    return content;
 }
 
 } // namespace
@@ -38,14 +71,13 @@ std::expected<std::vector<FileEdit>, std::string> parse_edits(std::string_view r
     std::string_view remaining = response;
 
     while (true) {
-        auto search_start = remaining.find(search_marker);
+        const auto search_start = find_marker(remaining, search_marker);
         if (search_start == std::string_view::npos) {
             break;
         }
-
         remaining.remove_prefix(search_start + search_marker.size());
 
-        auto separator_start = remaining.find(separator_marker);
+        const auto separator_start = find_marker(remaining, separator_marker);
         if (separator_start == std::string_view::npos) {
             return std::unexpected("SEARCH block is missing ======= separator");
         }
@@ -54,24 +86,21 @@ std::expected<std::vector<FileEdit>, std::string> parse_edits(std::string_view r
         if (search.empty()) {
             return std::unexpected("SEARCH block contains empty search text");
         }
-
         remaining.remove_prefix(separator_start + separator_marker.size());
 
-        auto replace_start = remaining.find(replace_marker);
+        const auto replace_start = find_marker(remaining, replace_marker);
         if (replace_start == std::string_view::npos) {
             return std::unexpected("SEARCH block is missing >>>>>>> REPLACE marker");
         }
 
         std::string replace = trim_block(remaining.substr(0, replace_start));
         edits.push_back(FileEdit{std::move(search), std::move(replace)});
-
         remaining.remove_prefix(replace_start + replace_marker.size());
     }
 
     if (edits.empty()) {
         return std::unexpected("No valid SEARCH/REPLACE blocks were found in the model response");
     }
-
     return edits;
 }
 
@@ -81,42 +110,23 @@ std::expected<void, std::string> validate_edits(const Project &project, std::str
     if (!current) {
         return std::unexpected(current.error());
     }
-
-    for (std::size_t i = 0; i < edits.size(); ++i) {
-        std::size_t matches = count_occurrences(*current, edits[i].search);
-
-        if (matches == 0) {
-            return std::unexpected(std::format("Edit {}: search text was not found in {}", i + 1, path));
-        }
-
-        if (matches > 1) {
-            return std::unexpected(std::format("Edit {}: search text matched {} times in {}. Refusing ambiguous edit.",
-                                               i + 1, matches, path));
-        }
+    if (auto patched = patch(std::move(*current), path, edits); !patched) {
+        return std::unexpected(patched.error());
     }
-
     return {};
 }
 
 std::expected<void, std::string> apply_edits(const Project &project, std::string_view path,
                                              std::span<const FileEdit> edits) {
-    if (auto valid = validate_edits(project, path, edits); !valid) {
-        return std::unexpected(valid.error());
-    }
-
     auto current = project.read_file(path);
     if (!current) {
         return std::unexpected(current.error());
     }
-
-    for (const auto &edit : edits) {
-        auto pos = current->find(edit.search);
-        if (pos != std::string::npos) {
-            current->replace(pos, edit.search.size(), edit.replace);
-        }
+    auto patched = patch(std::move(*current), path, edits);
+    if (!patched) {
+        return std::unexpected(patched.error());
     }
-
-    return project.write_file(path, *current);
+    return project.write_file(path, *patched);
 }
 
 std::expected<std::vector<FileWrite>, std::string> parse_multi_files(std::string_view response) {
@@ -169,22 +179,116 @@ std::expected<std::vector<FileWrite>, std::string> parse_multi_files(std::string
             body.remove_suffix(1);
 
         std::string lower_body(body);
-        for (char& c : lower_body) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-        if (lower_body.find("// put ") != std::string::npos ||
-            lower_body.find("// your code here") != std::string::npos ||
-            lower_body.find("// implementation here") != std::string::npos ||
-            lower_body.find("// todo: implement") != std::string::npos) {
-            return std::unexpected(std::format("Generated {} contained lazy placeholder comments instead of full code", raw_path));
+        for (char &c : lower_body)
+            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        
+        constexpr std::string_view lazy_patterns[] = {
+            "// put ", "// your code here", "// implementation here", 
+            "// todo: implement", "// ...", "/* ... */", 
+            "// rest of code", "// existing code", "// ... rest of file"
+        };
+        
+        for (std::string_view pattern : lazy_patterns) {
+            if (lower_body.find(pattern) != std::string_view::npos) {
+                return std::unexpected(
+                    std::format("Generated {} contained lazy placeholder comments instead of full code", raw_path));
+            }
         }
 
         files.push_back(FileWrite{.path = std::string(raw_path), .contents = std::string(body)});
-
         remaining.remove_prefix(body_end + end_marker.size());
     }
 
     if (files.empty()) {
         return std::unexpected("No <<<FILE: path>>> blocks found in response");
     }
-
     return files;
+}
+
+// ============================================================
+// NEW FUNCTIONS - placed OUTSIDE the anonymous namespace
+// ============================================================
+
+bool is_response_truncated(std::string_view response) {
+    // Count SEARCH and REPLACE markers
+    std::size_t search_count = 0;
+    std::size_t replace_count = 0;
+    
+    constexpr std::string_view search_marker = "<<<<<<< SEARCH";
+    constexpr std::string_view replace_marker = ">>>>>>> REPLACE";
+    
+    std::size_t pos = 0;
+    while ((pos = response.find(search_marker, pos)) != std::string_view::npos) {
+        ++search_count;
+        pos += search_marker.size();
+    }
+    
+    pos = 0;
+    while ((pos = response.find(replace_marker, pos)) != std::string_view::npos) {
+        ++replace_count;
+        pos += replace_marker.size();
+    }
+    
+    // Truncated if markers don't match or no blocks at all
+    if (search_count != replace_count) return true;
+    if (search_count == 0) return true;
+    
+    // Check if response ends with proper closing
+    auto trimmed = trim(response);
+    if (!trimmed.ends_with(">>>>>>> REPLACE")) return true;
+    
+    return false;
+}
+
+std::string generate_line_hints(std::string_view file_content, std::string_view request) {
+    // Extract keywords from request (split by spaces, filter short words)
+    std::vector<std::string> keywords;
+    constexpr std::string_view delimiters = " \t\n\r";
+    std::size_t start = 0;
+    
+    while (start < request.size()) {
+        std::size_t end = request.find_first_of(delimiters, start);
+        if (end == std::string_view::npos) end = request.size();
+        
+        std::string_view word = request.substr(start, end - start);
+        if (word.size() >= 4) { // Only consider words 4+ chars
+            keywords.push_back(std::string(word));
+        }
+        
+        start = (end == std::string_view::npos) ? request.size() : end + 1;
+    }
+    
+    if (keywords.empty()) return "";
+    
+    // Search for keywords in file and collect line numbers
+    std::vector<std::pair<std::size_t, std::string>> matches; // (line_num, keyword)
+    std::size_t line_num = 1;
+    std::size_t pos = 0;
+    
+    while (pos < file_content.size()) {
+        std::size_t line_end = file_content.find('\n', pos);
+        if (line_end == std::string_view::npos) line_end = file_content.size();
+        
+        std::string_view line = file_content.substr(pos, line_end - pos);
+        
+        for (const auto& keyword : keywords) {
+            if (line.find(keyword) != std::string_view::npos) {
+                matches.push_back({line_num, keyword});
+            }
+        }
+        
+        pos = (line_end == file_content.size()) ? file_content.size() : line_end + 1;
+        ++line_num;
+    }
+    
+    if (matches.empty()) return "";
+    
+    // Generate hint string
+    std::string hints = "HINT: The relevant code is likely around these lines:\n";
+    for (const auto& [line, keyword] : matches) {
+        hints += std::format("- Line {} (contains \"{}\")\n", line, keyword);
+    }
+    hints += "\nUse these line numbers to locate the exact code to modify.";
+    
+    return hints;
 }

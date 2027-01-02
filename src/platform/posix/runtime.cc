@@ -25,7 +25,7 @@ void to_json(nlohmann::json &j, const ChatMessage &m) {
 
 struct ChatCompletionRequest {
     std::vector<ChatMessage> messages;
-    std::uint32_t max_tokens = 512;
+    std::uint32_t max_tokens = 4096;
     float temperature = 0.2f;
     bool stream = false;
     bool cache_prompt = true;
@@ -43,6 +43,13 @@ std::size_t write_callback(char *ptr, std::size_t size, std::size_t nmemb, void 
     auto *response_body = static_cast<std::string *>(userdata);
     response_body->append(ptr, size * nmemb);
     return size * nmemb;
+}
+
+// Renamed to avoid collision with the curl_progress_callback typedef in curl.h
+int gweshi_progress_callback(void *clientp, curl_off_t /*dltotal*/, curl_off_t /*dlnow*/,
+                             curl_off_t /*ultotal*/, curl_off_t /*ulnow*/) {
+    auto *runtime = static_cast<const LlamaRuntime *>(clientp);
+    return runtime->is_abort_requested() ? 1 : 0;
 }
 
 bool is_server_healthy(CURL *client, const std::string &health_url, struct curl_slist *headers) {
@@ -146,8 +153,16 @@ void LlamaRuntime::cleanup() {
     server_pid_ = -1;
 }
 
+void LlamaRuntime::request_abort() {
+    abort_requested_.store(true, std::memory_order_relaxed);
+}
+
+bool LlamaRuntime::is_abort_requested() const {
+    return abort_requested_.load(std::memory_order_relaxed);
+}
+
 void LlamaRuntime::stop_daemon(std::uint16_t port) {
-    std::string pattern = std::format("--port {}", port);
+    std::string pattern = std::format("llama-server.*--port {}", port);
     std::string cmd = std::format("pkill -f '{}'", pattern);
     std::system(cmd.c_str());
     std::this_thread::sleep_for(std::chrono::milliseconds(300));
@@ -176,13 +191,11 @@ std::expected<LlamaRuntime, std::string> LlamaRuntime::start(const GweshiConfig 
     struct curl_slist *headers = nullptr;
     headers = curl_slist_append(headers, auth_header.c_str());
 
-    // Fast path: attach immediately if llama-server is already warm on this port
     if (is_server_healthy(client, health_url, headers)) {
         curl_slist_free_all(headers);
         return LlamaRuntime(client, -1, std::move(base_url), config.api_key);
     }
 
-    // Cold path: spawn detached daemon
     std::string server_bin = config.llama_server;
     std::string model_path = config.model_path;
     std::string ngl_str = std::to_string(config.gpu_layers);
@@ -261,6 +274,8 @@ std::expected<LlamaRuntime, std::string> LlamaRuntime::start(const GweshiConfig 
 
 std::expected<std::string, std::string> LlamaRuntime::chat(std::string_view system_prompt, std::string_view user_prompt,
                                                            std::uint32_t max_tokens) const {
+    abort_requested_.store(false, std::memory_order_relaxed);
+
     ChatCompletionRequest request{
         .messages = {{.role = "system", .content = system_prompt}, {.role = "user", .content = user_prompt}},
         .max_tokens = max_tokens,
@@ -284,10 +299,21 @@ std::expected<std::string, std::string> LlamaRuntime::chat(std::string_view syst
     curl_easy_setopt(client_, CURLOPT_POSTFIELDSIZE, static_cast<long>(payload.size()));
     curl_easy_setopt(client_, CURLOPT_WRITEFUNCTION, write_callback);
     curl_easy_setopt(client_, CURLOPT_WRITEDATA, &response_body);
+
+    curl_easy_setopt(client_, CURLOPT_XFERINFOFUNCTION, gweshi_progress_callback);
+    curl_easy_setopt(client_, CURLOPT_XFERINFODATA, this);
+    curl_easy_setopt(client_, CURLOPT_NOPROGRESS, 0L);
+
     CURLcode res = curl_easy_perform(client_);
     long status = 0;
     curl_easy_getinfo(client_, CURLINFO_RESPONSE_CODE, &status);
     curl_slist_free_all(headers);
+
+    // Corrected constant name: CURLE_ABORTED_BY_CALLBACK (with "ED")
+    if (res == CURLE_ABORTED_BY_CALLBACK || abort_requested_.load(std::memory_order_relaxed)) {
+        return std::unexpected("__ABORTED__");
+    }
+
     if (res != CURLE_OK) {
         return std::unexpected(std::format("CURL request failed: {}", curl_easy_strerror(res)));
     }
@@ -301,10 +327,13 @@ std::expected<std::string, std::string> LlamaRuntime::chat(std::string_view syst
         return std::unexpected(std::format("JSON parse error: {}", e.what()));
     }
 }
+
 std::expected<std::string, std::string> LlamaRuntime::chat_stream(std::string_view system_prompt,
                                                                   std::string_view user_prompt,
                                                                   const std::function<void(std::string_view)> &on_token,
                                                                   std::uint32_t max_tokens) const {
+    abort_requested_.store(false, std::memory_order_relaxed);
+
     ChatCompletionRequest request{
         .messages = {{.role = "system", .content = system_prompt}, {.role = "user", .content = user_prompt}},
         .max_tokens = max_tokens,
@@ -326,10 +355,20 @@ std::expected<std::string, std::string> LlamaRuntime::chat_stream(std::string_vi
     curl_easy_setopt(client_, CURLOPT_POSTFIELDSIZE, static_cast<long>(payload.size()));
     curl_easy_setopt(client_, CURLOPT_WRITEFUNCTION, stream_write_callback);
     curl_easy_setopt(client_, CURLOPT_WRITEDATA, &stream_ctx);
+
+    curl_easy_setopt(client_, CURLOPT_XFERINFOFUNCTION, gweshi_progress_callback);
+    curl_easy_setopt(client_, CURLOPT_XFERINFODATA, this);
+    curl_easy_setopt(client_, CURLOPT_NOPROGRESS, 0L);
+
     CURLcode res = curl_easy_perform(client_);
     long status = 0;
     curl_easy_getinfo(client_, CURLINFO_RESPONSE_CODE, &status);
     curl_slist_free_all(headers);
+
+    if (res == CURLE_ABORTED_BY_CALLBACK || abort_requested_.load(std::memory_order_relaxed)) {
+        return std::unexpected("__ABORTED__");
+    }
+
     if (res != CURLE_OK) {
         return std::unexpected(std::format("CURL stream failed: {}", curl_easy_strerror(res)));
     }
@@ -338,6 +377,7 @@ std::expected<std::string, std::string> LlamaRuntime::chat_stream(std::string_vi
     }
     return stream_ctx.full_response;
 }
+
 std::expected<std::string, std::string> read_file(const std::filesystem::path &path) {
     std::ifstream file(path);
     if (!file) {
@@ -347,6 +387,7 @@ std::expected<std::string, std::string> read_file(const std::filesystem::path &p
     ss << file.rdbuf();
     return ss.str();
 }
+
 std::string compact_scan_json(std::string_view raw_json) {
     try {
         auto j = nlohmann::json::parse(raw_json);
@@ -390,7 +431,13 @@ std::string compact_scan_json(std::string_view raw_json) {
         std::string serialized = compact.dump();
         constexpr std::size_t MAX_SUMMARY_CHARS = 24000;
         if (serialized.size() > MAX_SUMMARY_CHARS) {
-            serialized.resize(MAX_SUMMARY_CHARS);
+            auto last_newline = serialized.rfind('\n', MAX_SUMMARY_CHARS);
+            if (last_newline != std::string::npos && last_newline > MAX_SUMMARY_CHARS - 1000) {
+                serialized.resize(last_newline);
+            } else {
+                serialized.resize(MAX_SUMMARY_CHARS);
+            }
+            serialized += "\n]}\n// (Truncated due to size limits)";
         }
         return serialized;
     } catch (...) {
