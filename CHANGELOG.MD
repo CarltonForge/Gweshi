@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.5.0] - 2024-05-XX (Use today's date)
+## [0.5.0] - 02-01-2027 (Use today's date)
 
 ### 🧠 Added
 - **Global Context Awareness**: `ContextBuilder` now automatically injects compacted project scan data (`<project_knowledge>`) into all `/edit`, `/ask`, and `/create` prompts. The LLM now inherently knows your project's APIs (e.g., SDL3 GPU), build system, and architecture without explicit user prompting.
@@ -23,7 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [0.4.0] - 2024-XX-XX
+## [0.4.0] - 29-11-2026
 ### Added
 - Initial release of Gweshi Local AI.
 - Basic TUI with `/ask`, `/edit`, `/create`, and `/scan project` commands.
